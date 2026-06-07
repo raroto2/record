@@ -1,0 +1,1280 @@
+
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Walk and Run - 마라톤 기록 관리 웹</title>
+    <!-- Tailwind CSS for modern responsive styling -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- FontAwesome for beautiful sports-themed icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <!-- Google Fonts (Inter & Nanum Gothic for professional look) -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=Noto+Sans+KR:wght@300;400;500;700;900&display=swap" rel="stylesheet">
+    <!-- SheetJS for exporting record list directly to Excel -->
+    <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Noto Sans KR', 'Inter', 'sans-serif'],
+                    },
+                    colors: {
+                        runner: {
+                            50: '#f0fdf4',
+                            100: '#dcfce7',
+                            500: '#22c55e',
+                            600: '#16a34a',
+                            700: '#15803d',
+                            900: '#14532d',
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        .custom-scrollbar::-webkit-scrollbar {
+            width: 4px;
+            height: 4px;
+        }
+        .custom-scrollbar::-webkit-scrollbar-track {
+            background: #f1f1f1;
+        }
+        .custom-scrollbar::-webkit-scrollbar-thumb {
+            background: #cbd5e1;
+            border-radius: 2px;
+        }
+        body {
+            -webkit-tap-highlight-color: transparent;
+        }
+        .loading-overlay {
+            background: rgba(255, 255, 255, 0.9);
+            backdrop-filter: blur(6px);
+        }
+    </style>
+</head>
+<body class="bg-slate-50 text-slate-800 font-sans min-h-screen flex flex-col pb-16 md:pb-0">
+
+    <!-- Loading Spinner (클라우드 데이터 연동용 애니메이션) -->
+    <div id="loading-spinner" class="fixed inset-0 loading-overlay z-[9999] flex flex-col items-center justify-center p-6">
+        <div class="animate-spin rounded-full h-12 w-12 border-4 border-runner-600 border-t-transparent mb-4"></div>
+        <p class="text-sm sm:text-base font-black text-slate-800">클라우드 동호회 데이터를 가져오는 중...</p>
+        <p class="text-xs text-slate-500 mt-1.5 text-center max-w-sm">연결에 실패할 경우 5초 뒤 자동으로 안전한 로컬 저장(기기 전용) 모드로 자동 변환되어 사이트가 열립니다.</p>
+    </div>
+
+    <!-- Top Navigation bar (Premium Black Theme) -->
+    <header class="bg-black text-white shadow-lg sticky top-0 z-50">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+            <div class="flex items-center justify-between h-16">
+                <!-- Club Logo and Title -->
+                <div class="flex items-center space-x-3 cursor-pointer" onclick="switchTab('dashboard')">
+                    <div class="bg-white text-black p-2 rounded-full shadow-inner flex items-center justify-center w-10 h-10">
+                        <i class="fa-solid fa-person-running text-xl"></i>
+                    </div>
+                    <div>
+                        <div class="flex items-center gap-1.5">
+                            <h1 class="font-black text-base sm:text-lg tracking-tight uppercase leading-none">Walk and Run</h1>
+                            <!-- Connection Status Badge -->
+                            <span id="cloud-status-badge" class="text-[9px] bg-amber-500/20 text-amber-400 font-black px-1.5 py-0.5 rounded flex items-center gap-1">
+                                <span class="w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse"></span> 로딩중
+                            </span>
+                        </div>
+                        <p class="text-[10px] text-zinc-400 font-semibold tracking-wider">마라톤 동호회 기록 관리 시스템</p>
+                    </div>
+                </div>
+                <!-- Desktop Navigation Buttons -->
+                <nav class="hidden md:flex space-x-1">
+                    <button id="nav-dashboard" onclick="switchTab('dashboard')" class="px-3.5 py-2 rounded-lg text-xs font-semibold transition duration-200 bg-neutral-800 text-white flex items-center space-x-1.5">
+                        <i class="fa-solid fa-chart-line text-runner-500"></i> <span>대시보드</span>
+                    </button>
+                    <button id="nav-records" onclick="switchTab('records')" class="px-3.5 py-2 rounded-lg text-xs font-semibold transition duration-200 hover:bg-neutral-800 text-zinc-300 flex items-center space-x-1.5">
+                        <i class="fa-solid fa-list-check"></i> <span>기록 조회</span>
+                    </button>
+                    <button id="nav-register" onclick="switchTab('register')" class="px-3.5 py-2 rounded-lg text-xs font-semibold transition duration-200 hover:bg-neutral-800 text-zinc-300 flex items-center space-x-1.5">
+                        <i class="fa-solid fa-circle-plus"></i> <span id="nav-register-text">기록 등록</span>
+                    </button>
+                    <button id="nav-members" onclick="switchTab('members')" class="px-3.5 py-2 rounded-lg text-xs font-semibold transition duration-200 hover:bg-neutral-800 text-zinc-300 flex items-center space-x-1.5">
+                        <i class="fa-solid fa-users"></i> <span>회원 관리</span>
+                    </button>
+                </nav>
+            </div>
+        </div>
+    </header>
+
+    <!-- Main Content Area -->
+    <main class="flex-grow max-w-7xl w-full mx-auto px-3 sm:px-6 lg:px-8 py-5 sm:py-8">
+
+        <!-- Notification Toast Box -->
+        <div id="toast" class="fixed bottom-20 md:bottom-5 right-5 z-50 transform translate-y-20 opacity-0 transition-all duration-300 bg-slate-900 text-white px-5 py-3 rounded-xl shadow-2xl flex items-center space-x-3 border-l-4 border-runner-500">
+            <span id="toast-icon" class="text-runner-500"><i class="fa-solid fa-circle-check"></i></span>
+            <span id="toast-message" class="text-xs sm:text-sm font-semibold">처리 완료되었습니다.</span>
+        </div>
+
+        <!-- Connection Status Banner for fallback mode -->
+        <div id="fallback-banner" class="hidden mb-5 bg-amber-50 border border-amber-200 text-amber-800 p-3.5 rounded-xl text-xs sm:text-sm flex-col sm:flex-row items-start sm:items-center justify-between gap-3 shadow-sm">
+            <div class="flex items-start gap-2.5">
+                <i class="fa-solid fa-circle-exclamation text-amber-500 text-base mt-0.5"></i>
+                <div>
+                    <strong class="font-extrabold block">현재 [개인 기기 저장 모드]로 실행 중입니다.</strong>
+                    <span class="text-amber-700/95 leading-relaxed">구글 파이어베이스 설정이 완료되지 않았거나 네트워크 차단으로 클라우드 서버에 접속할 수 없습니다. 이 모드에서는 총무님 스마트폰에만 기록이 임시 저장되며, 다른 회원들과 실시간 공유를 하려면 파이어베이스 설정값을 복사해 넣어야 합니다.</span>
+                </div>
+            </div>
+        </div>
+
+        <!-- ==================== TAB 1: DASHBOARD ==================== -->
+        <section id="tab-dashboard" class="space-y-5 sm:space-y-6">
+            <!-- Header Section -->
+            <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center bg-white p-4 sm:p-6 rounded-2xl shadow-sm border border-slate-100 gap-4">
+                <div>
+                    <h2 class="text-xl sm:text-2xl font-black text-slate-800 flex items-center gap-2">
+                        <i class="fa-solid fa-chart-pie text-runner-600"></i> 동호회 대시보드
+                    </h2>
+                    <p class="text-slate-500 text-xs sm:text-sm mt-0.5">우리 동호회의 자랑스러운 누적 활동 내역과 핵심 지표입니다.</p>
+                </div>
+                <button onclick="prepareNewRecordForm(); switchTab('register');" class="w-full sm:w-auto bg-runner-600 hover:bg-runner-700 text-white px-4 py-2.5 rounded-xl shadow-lg shadow-runner-100 flex items-center justify-center space-x-2 transition-all">
+                    <i class="fa-solid fa-plus text-xs"></i>
+                    <span class="font-bold text-xs sm:text-sm">새 기록 직접 입력</span>
+                </button>
+            </div>
+
+            <!-- Best Records by Category/Distance -->
+            <div class="bg-white p-4 sm:p-6 rounded-2xl shadow-sm border border-slate-100">
+                <div class="border-b border-slate-100 pb-3 mb-4 sm:mb-5">
+                    <h4 class="text-sm sm:text-base font-extrabold text-slate-800 flex items-center gap-1.5">
+                        <i class="fa-solid fa-trophy text-amber-500"></i> 종목별 최고 기록
+                    </h4>
+                    <p class="text-[10px] sm:text-xs text-slate-400 mt-0.5">우리 동호회의 각 코스(종목)별 공식 최고 역대 기록입니다.</p>
+                </div>
+                <div id="best-records-grid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                    <!-- Dynamic Best Records Cards will go here -->
+                </div>
+            </div>
+
+            <!-- Total stats grid -->
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-6">
+                <!-- Card 1: Member count -->
+                <div class="bg-gradient-to-br from-white to-slate-50 p-5 sm:p-6 rounded-2xl shadow-sm border border-slate-100 relative overflow-hidden flex flex-col justify-between h-32 sm:h-36">
+                    <div class="absolute -right-3 -bottom-3 text-purple-100/40 text-7xl sm:text-8xl pointer-events-none">
+                        <i class="fa-solid fa-user-group"></i>
+                    </div>
+                    <div>
+                        <span class="text-[10px] sm:text-xs font-bold text-slate-400 uppercase tracking-wider">클럽 활동 회원</span>
+                        <h3 class="text-xl sm:text-2xl lg:text-3xl font-black text-slate-850 mt-1" id="stat-member-count">0명</h3>
+                    </div>
+                    <p class="text-[10px] sm:text-xs text-purple-600 font-bold flex items-center gap-1">
+                        <i class="fa-solid fa-handshake"></i> 함께 달려서 더 멀리 갑니다.
+                    </p>
+                </div>
+
+                <!-- Card 2: Best Pace of the club -->
+                <div class="bg-gradient-to-br from-white to-slate-50 p-5 sm:p-6 rounded-2xl shadow-sm border border-slate-100 relative overflow-hidden flex flex-col justify-between h-32 sm:h-36">
+                    <div class="absolute -right-3 -bottom-3 text-amber-100/40 text-7xl sm:text-8xl pointer-events-none">
+                        <i class="fa-solid fa-bolt"></i>
+                    </div>
+                    <div>
+                        <span class="text-[10px] sm:text-xs font-bold text-slate-400 uppercase tracking-wider">클럽 최고 페이스</span>
+                        <h3 class="text-xl sm:text-2xl lg:text-3xl font-black text-slate-850 mt-1" id="stat-best-pace">0'00"</h3>
+                    </div>
+                    <p class="text-[10px] sm:text-xs text-amber-600 font-bold flex items-center gap-1 truncate" id="stat-best-pace-user">
+                        <i class="fa-solid fa-crown"></i> 주인공: -
+                    </p>
+                </div>
+
+                <!-- Card 3: Cumulative Distance -->
+                <div class="bg-gradient-to-br from-white to-slate-50 p-5 sm:p-6 rounded-2xl shadow-sm border border-slate-100 relative overflow-hidden flex flex-col justify-between h-32 sm:h-36">
+                    <div class="absolute -right-3 -bottom-3 text-emerald-100/40 text-7xl sm:text-8xl pointer-events-none">
+                        <i class="fa-solid fa-route"></i>
+                    </div>
+                    <div>
+                        <span class="text-[10px] sm:text-xs font-bold text-slate-400 uppercase tracking-wider">누적 러닝 거리</span>
+                        <h3 class="text-xl sm:text-2xl lg:text-3xl font-black text-slate-850 mt-1" id="stat-total-distance">0.0km</h3>
+                    </div>
+                    <p class="text-[10px] sm:text-xs text-emerald-600 font-bold flex items-center gap-1">
+                        <i class="fa-solid fa-globe"></i> 지구 둘레를 달리는 그날까지!
+                    </p>
+                </div>
+
+                <!-- Card 4: Total Records Count -->
+                <div class="bg-gradient-to-br from-white to-slate-50 p-5 sm:p-6 rounded-2xl shadow-sm border border-slate-100 relative overflow-hidden flex flex-col justify-between h-32 sm:h-36">
+                    <div class="absolute -right-3 -bottom-3 text-blue-100/40 text-7xl sm:text-8xl pointer-events-none">
+                        <i class="fa-solid fa-medal"></i>
+                    </div>
+                    <div>
+                        <span class="text-[10px] sm:text-xs font-bold text-slate-400 uppercase tracking-wider">총 등록 기록 수</span>
+                        <h3 class="text-xl sm:text-2xl lg:text-3xl font-black text-slate-850 mt-1" id="stat-total-records">0개</h3>
+                    </div>
+                    <p class="text-[10px] sm:text-xs text-blue-600 font-bold flex items-center gap-1">
+                        <i class="fa-solid fa-award"></i> 완주의 땀방울이 기록됩니다.
+                    </p>
+                </div>
+            </div>
+        </section>
+
+        <!-- ==================== TAB 2: RECORD LIST ==================== -->
+        <section id="tab-records" class="hidden space-y-4 sm:space-y-6">
+            <!-- Header Section -->
+            <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center bg-white p-4 sm:p-6 rounded-2xl shadow-sm border border-slate-100 gap-4">
+                <div>
+                    <h2 class="text-xl sm:text-2xl font-black text-slate-800 flex items-center gap-2">
+                        <i class="fa-solid fa-list text-runner-600"></i> 마라톤 기록 대장
+                    </h2>
+                    <p class="text-slate-500 text-xs sm:text-sm mt-0.5">우리 동호회의 모든 대회 및 훈련 기록을 검색하고 다운로드할 수 있습니다.</p>
+                </div>
+                <div class="flex flex-col sm:flex-row w-full sm:w-auto gap-2">
+                    <button onclick="exportToExcel()" class="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2.5 rounded-xl shadow-md flex items-center justify-center space-x-2 transition-all font-bold text-xs sm:text-sm">
+                        <i class="fa-solid fa-file-excel"></i>
+                        <span>엑셀 다운로드</span>
+                    </button>
+                    <button onclick="prepareNewRecordForm(); switchTab('register');" class="bg-runner-600 hover:bg-runner-700 text-white px-4 py-2.5 rounded-xl shadow-md flex items-center justify-center space-x-2 transition-all font-bold text-xs sm:text-sm">
+                        <i class="fa-solid fa-plus"></i>
+                        <span>새 기록 추가</span>
+                    </button>
+                </div>
+            </div>
+
+            <!-- Search, Filter, and Sort Controls -->
+            <div class="bg-white p-4 sm:p-6 rounded-2xl shadow-sm border border-slate-100 space-y-4">
+                <div class="grid grid-cols-1 md:grid-cols-4 gap-3 sm:gap-4">
+                    <!-- Search input -->
+                    <div class="relative md:col-span-2">
+                        <span class="absolute inset-y-0 left-0 flex items-center pl-3 text-slate-400">
+                            <i class="fa-solid fa-magnifying-glass text-xs"></i>
+                        </span>
+                        <input type="text" id="record-search-query" oninput="filterRecords()" placeholder="회원 이름 또는 대회명 검색..." class="w-full pl-9 pr-3 py-2 sm:py-2.5 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-runner-500 transition-all text-xs sm:text-sm">
+                    </div>
+                    <!-- Course filter -->
+                    <div>
+                        <select id="record-filter-course" onchange="filterRecords()" class="w-full px-3 py-2 sm:py-2.5 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-runner-500 transition-all text-xs sm:text-sm bg-white">
+                            <option value="All">모든 코스 보기</option>
+                            <option value="5km">5km 단거리</option>
+                            <option value="10km">10km 단축</option>
+                            <option value="Half">하프 코스 (21.0975km)</option>
+                            <option value="Full">풀 코스 (42.195km)</option>
+                            <option value="Custom">기타 코스 (직접입력)</option>
+                        </select>
+                    </div>
+                    <!-- Sorting option -->
+                    <div>
+                        <select id="record-sort" onchange="filterRecords()" class="w-full px-3 py-2 sm:py-2.5 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-runner-500 transition-all text-xs sm:text-sm bg-white">
+                            <option value="date-desc">최신 날짜순</option>
+                            <option value="date-asc">과거 날짜순</option>
+                            <option value="pace-asc">최고 페이스순</option>
+                            <option value="distance-desc">최장 거리순</option>
+                        </select>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Table of Records (Horizontal Scroller with Sticky Frozen Runner Name) -->
+            <div class="bg-white rounded-2xl shadow-sm border border-slate-100 overflow-hidden">
+                <div class="overflow-x-auto custom-scrollbar">
+                    <table class="w-full text-left border-collapse min-w-[640px]">
+                        <thead>
+                            <tr class="bg-slate-50 border-b border-slate-100 text-[10px] sm:text-xs font-black text-slate-500 uppercase tracking-wider">
+                                <!-- Sticky Col Header -->
+                                <th class="py-3 sm:py-4 px-4 sm:px-6 sticky left-0 bg-slate-50 z-20 border-r border-slate-200 shadow-[2px_0_5px_-2px_rgba(0,0,0,0.1)]">러너 정보</th>
+                                <th class="py-3 sm:py-4 px-4 sm:px-6">대회 및 훈련 이름</th>
+                                <th class="py-3 sm:py-4 px-4 sm:px-6">달린 날짜</th>
+                                <th class="py-3 sm:py-4 px-4 sm:px-6">거리 / 코스</th>
+                                <th class="py-3 sm:py-4 px-4 sm:px-6">기록 (시간)</th>
+                                <th class="py-3 sm:py-4 px-4 sm:px-6">평균 페이스</th>
+                                <th class="py-3 sm:py-4 px-4 sm:px-6 text-center">동작</th>
+                            </tr>
+                        </thead>
+                        <tbody id="records-table-body" class="divide-y divide-slate-100 text-xs sm:text-sm">
+                            <!-- Dynamic records row will go here -->
+                        </tbody>
+                    </table>
+                </div>
+                <!-- Empty State Indicator -->
+                <div id="records-empty-state" class="hidden flex-col items-center justify-center py-12 text-center text-slate-400">
+                    <i class="fa-solid fa-calendar-times text-4xl mb-2"></i>
+                    <p class="font-bold text-xs sm:text-sm">조건에 맞는 검색 기록이 없습니다.</p>
+                    <p class="text-[10px] sm:text-xs text-slate-300 mt-1">상단의 검색어 또는 필터를 변경해 보세요.</p>
+                </div>
+            </div>
+        </section>
+
+        <!-- ==================== TAB 3: REGISTER/EDIT RECORD ==================== -->
+        <section id="tab-register" class="hidden max-w-2xl mx-auto space-y-4 sm:space-y-6">
+            <div class="bg-white p-5 sm:p-6 rounded-2xl shadow-sm border border-slate-100">
+                <!-- Header with Dynamic State Title -->
+                <h2 id="record-form-title" class="text-xl sm:text-2xl font-black text-slate-800 flex items-center gap-2 mb-1.5">
+                    <i class="fa-solid fa-circle-plus text-runner-600"></i> 마라톤 기록 등록하기
+                </h2>
+                <p id="record-form-desc" class="text-slate-500 text-xs sm:text-sm mb-5 sm:mb-6">달리느라 땀 흘린 결과를 등록해 주세요. 페이스는 입력하신 시간을 기준으로 자동으로 산정됩니다.</p>
+
+                <!-- Input form -->
+                <form id="record-form" onsubmit="saveRecord(event)" class="space-y-4 sm:space-y-5">
+                    <!-- Hidden input to store active editing record ID -->
+                    <input type="hidden" id="reg-record-id" value="">
+
+                    <!-- 1. Runner Select -->
+                    <div>
+                        <label for="reg-member" class="block text-xs sm:text-sm font-bold text-slate-700 mb-1.5">러너(회원) 선택 <span class="text-red-500">*</span></label>
+                        <div class="flex gap-2">
+                            <select id="reg-member" required class="flex-grow px-3.5 py-2 sm:py-2.5 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-runner-500 text-xs sm:text-sm bg-white">
+                                <!-- Dynamic options of existing members -->
+                            </select>
+                            <button type="button" onclick="switchTab('members')" class="bg-slate-100 hover:bg-slate-200 text-slate-700 px-3 sm:px-4 rounded-xl text-xs font-bold transition duration-150 flex items-center gap-1.5 whitespace-nowrap">
+                                <i class="fa-solid fa-user-plus"></i> <span class="hidden sm:inline">신규</span> 회원 등록
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- 2. Event Name -->
+                    <div>
+                        <label for="reg-event" class="block text-xs sm:text-sm font-bold text-slate-700 mb-1.5">대회 또는 훈련 명칭 <span class="text-red-500">*</span></label>
+                        <input type="text" id="reg-event" required placeholder="예: JTBC 서울마라톤 2026, 여의도 새벽 훈련" class="w-full px-3.5 py-2 sm:py-2.5 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-runner-500 text-xs sm:text-sm">
+                    </div>
+
+                    <!-- 3. Date -->
+                    <div>
+                        <label for="reg-date" class="block text-xs sm:text-sm font-bold text-slate-700 mb-1.5">러닝 날짜 <span class="text-red-500">*</span></label>
+                        <input type="date" id="reg-date" required class="w-full px-3.5 py-2 sm:py-2.5 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-runner-500 text-xs sm:text-sm bg-white">
+                    </div>
+
+                    <!-- 4. Distance and custom field -->
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                        <div>
+                            <label for="reg-course-select" class="block text-xs sm:text-sm font-bold text-slate-700 mb-1.5">참가 코스 <span class="text-red-500">*</span></label>
+                            <select id="reg-course-select" onchange="handleCourseChange()" required class="w-full px-3.5 py-2 sm:py-2.5 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-runner-500 text-xs sm:text-sm bg-white">
+                                <option value="5">5km 단거리 코스</option>
+                                <option value="10" selected>10km 단축 코스</option>
+                                <option value="21.0975">하프 코스 (21.0975km)</option>
+                                <option value="42.195">풀 코스 (42.195km)</option>
+                                <option value="custom">직접 수치 입력 (km)</option>
+                            </select>
+                        </div>
+                        <div id="custom-distance-box" class="hidden">
+                            <label for="reg-custom-distance" class="block text-xs sm:text-sm font-bold text-slate-700 mb-1.5">직접 입력 거리 (km)</label>
+                            <input type="number" id="reg-custom-distance" step="0.0001" placeholder="예: 7.5" oninput="calculateLivePace()" class="w-full px-3.5 py-2 sm:py-2.5 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-runner-500 text-xs sm:text-sm">
+                        </div>
+                    </div>
+
+                    <!-- 5. Time Select -->
+                    <div>
+                        <label class="block text-xs sm:text-sm font-bold text-slate-700 mb-1.5">완주 소요 시간 <span class="text-red-500">*</span></label>
+                        <div class="grid grid-cols-3 gap-2.5">
+                            <div>
+                                <label for="reg-time-h" class="block text-[10px] text-slate-400 font-extrabold mb-1">시간(H)</label>
+                                <select id="reg-time-h" onchange="calculateLivePace()" class="w-full px-2 py-2 sm:py-2.5 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-runner-500 text-xs sm:text-sm bg-white">
+                                    <option value="0">0</option><option value="1">1</option><option value="2">2</option>
+                                    <option value="3">3</option><option value="4">4</option><option value="5">5</option>
+                                    <option value="6">6</option><option value="7">7</option>
+                                </select>
+                            </div>
+                            <div>
+                                <label for="reg-time-m" class="block text-[10px] text-slate-400 font-extrabold mb-1">분(M)</label>
+                                <select id="reg-time-m" onchange="calculateLivePace()" class="w-full px-2 py-2 sm:py-2.5 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-runner-500 text-xs sm:text-sm bg-white">
+                                    <!-- Dynamic options -->
+                                </select>
+                            </div>
+                            <div>
+                                <label for="reg-time-s" class="block text-[10px] text-slate-400 font-extrabold mb-1">초(S)</label>
+                                <select id="reg-time-s" onchange="calculateLivePace()" class="w-full px-2 py-2 sm:py-2.5 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-runner-500 text-xs sm:text-sm bg-white">
+                                    <!-- Dynamic options -->
+                                </select>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- 6. Realtime Calculated Pace Preview -->
+                    <div class="bg-runner-50 border border-runner-100 p-4 rounded-xl flex items-center justify-between">
+                        <div class="pr-2">
+                            <h5 class="text-xs font-black text-runner-700">예상 평균 페이스 (자동 계산)</h5>
+                            <p class="text-slate-500 text-[10px] mt-0.5 leading-tight">1km 기준 주행 속도로 자동 연산됩니다.</p>
+                        </div>
+                        <div class="text-right flex-shrink-0">
+                            <span id="reg-live-pace" class="text-base sm:text-xl font-extrabold text-runner-600 font-mono">--분 --초</span>
+                            <span class="text-[10px] text-runner-500 block font-bold">/ km</span>
+                        </div>
+                    </div>
+
+                    <!-- Submit Button -->
+                    <div class="pt-2 sm:pt-4 flex gap-3">
+                        <button type="button" onclick="cancelRecordEdit()" class="flex-1 bg-slate-150 hover:bg-slate-200 text-slate-700 font-extrabold py-2.5 sm:py-3 rounded-xl transition duration-150 text-xs sm:text-sm">
+                            취소하기
+                        </button>
+                        <button type="submit" id="record-submit-btn" class="flex-1 bg-runner-600 hover:bg-runner-700 text-white font-extrabold py-2.5 sm:py-3 rounded-xl transition duration-150 shadow-md text-xs sm:text-sm">
+                            기록 저장하기
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </section>
+
+        <!-- ==================== TAB 4: MEMBER MANAGEMENT ==================== -->
+        <section id="tab-members" class="hidden space-y-5 sm:space-y-6">
+            <!-- Header section -->
+            <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center bg-white p-4 sm:p-6 rounded-2xl shadow-sm border border-slate-100 gap-4">
+                <div>
+                    <h2 class="text-xl sm:text-2xl font-black text-slate-800 flex items-center gap-2">
+                        <i class="fa-solid fa-users text-runner-600"></i> 동호회 회원 주소록
+                    </h2>
+                    <p class="text-slate-500 text-xs sm:text-sm mt-0.5">우리 동호회의 소중한 회원들을 등록하고 연락처 및 목표 코스를 기록합니다.</p>
+                </div>
+            </div>
+
+            <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                <!-- Member Form Card -->
+                <div class="bg-white p-5 rounded-2xl shadow-sm border border-slate-100 h-fit space-y-4">
+                    <h3 id="member-form-title" class="text-base sm:text-lg font-black text-slate-800 flex items-center gap-2">
+                        <i class="fa-solid fa-user-plus text-runner-600"></i> 신규 회원 등록
+                    </h3>
+                    <form id="member-form" onsubmit="saveMember(event)" class="space-y-3 sm:space-y-4">
+                        <input type="hidden" id="mem-id" value="">
+                        <div>
+                            <label for="mem-name" class="block text-[10px] sm:text-xs font-black text-slate-500 uppercase mb-1">이름 <span class="text-red-500">*</span></label>
+                            <input type="text" id="mem-name" required placeholder="예: 길동무" class="w-full px-3.5 py-2 sm:py-2.5 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-runner-500 text-xs sm:text-sm">
+                        </div>
+                        <div>
+                            <label for="mem-phone" class="block text-[10px] sm:text-xs font-black text-slate-500 uppercase mb-1">연락처 <span class="text-red-500">*</span></label>
+                            <input type="tel" id="mem-phone" required placeholder="예: 010-1234-5678" class="w-full px-3.5 py-2 sm:py-2.5 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-runner-500 text-xs sm:text-sm">
+                        </div>
+                        <div>
+                            <label for="mem-goal" class="block text-[10px] sm:text-xs font-black text-slate-500 uppercase mb-1">목표 도전 코스</label>
+                            <select id="mem-goal" class="w-full px-3.5 py-2 sm:py-2.5 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-runner-500 text-xs sm:text-sm bg-white">
+                                <option value="5km">5km 완주</option>
+                                <option value="10km" selected>10km 완주</option>
+                                <option value="하프 코스">하프 코스 완주</option>
+                                <option value="풀 코스">마라톤 풀 코스 완주</option>
+                                <option value="서브 3">서브 3 달성</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label for="mem-join-date" class="block text-[10px] sm:text-xs font-black text-slate-500 uppercase mb-1">가입일</label>
+                            <input type="date" id="mem-join-date" class="w-full px-3.5 py-2 sm:py-2.5 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-runner-500 text-xs sm:text-sm bg-white">
+                        </div>
+                        <div class="flex gap-2">
+                            <button type="button" id="member-cancel-btn" onclick="cancelMemberEdit()" class="hidden flex-1 bg-slate-100 hover:bg-slate-200 text-slate-700 font-extrabold py-2.5 rounded-xl transition duration-150 text-xs sm:text-sm">
+                                취소
+                            </button>
+                            <button type="submit" id="member-submit-btn" class="flex-1 bg-runner-600 hover:bg-runner-700 text-white font-extrabold py-2.5 rounded-xl transition duration-150 shadow-md text-xs sm:text-sm">
+                                회원 가입 완료
+                            </button>
+                        </div>
+                    </form>
+                </div>
+
+                <!-- Members List Container with Horizontal Scroll & Sticky Frozen Member Name Column -->
+                <div class="lg:col-span-2 space-y-4">
+                    <h3 class="text-base sm:text-lg font-black text-slate-800 flex items-center gap-2">
+                        <i class="fa-solid fa-address-book text-runner-600"></i> 동호회 회원 명단 (<span id="members-count-indicator" class="font-extrabold">0</span>명)
+                    </h3>
+                    
+                    <div class="relative">
+                        <span class="absolute inset-y-0 left-0 flex items-center pl-3 text-slate-400">
+                            <i class="fa-solid fa-magnifying-glass text-xs"></i>
+                        </span>
+                        <input type="text" id="member-search" oninput="renderMembers()" placeholder="이름 또는 연락처로 회원 검색..." class="w-full pl-9 pr-3 py-2 sm:py-2.5 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-runner-500 text-xs sm:text-sm bg-white">
+                    </div>
+
+                    <!-- Single Column/Table Layout with Horizontal Scroll for Mobile Screen & Frozen Column -->
+                    <div class="bg-white rounded-2xl shadow-sm border border-slate-100 overflow-hidden">
+                        <div class="overflow-x-auto custom-scrollbar">
+                            <table class="w-full text-left border-collapse min-w-[700px]">
+                                <thead>
+                                    <tr class="bg-slate-50 border-b border-slate-100 text-[10px] sm:text-xs font-black text-slate-500 uppercase tracking-wider">
+                                        <!-- Sticky Col Header -->
+                                        <th class="py-3 sm:py-4 px-4 sm:px-6 sticky left-0 bg-slate-50 z-20 border-r border-slate-200 shadow-[2px_0_5px_-2px_rgba(0,0,0,0.1)]">회원 이름</th>
+                                        <th class="py-3 sm:py-4 px-4 sm:px-6">연락처</th>
+                                        <th class="py-3 sm:py-4 px-4 sm:px-6">목표 코스</th>
+                                        <th class="py-3 sm:py-4 px-4 sm:px-6 text-center">완주 횟수</th>
+                                        <th class="py-3 sm:py-4 px-4 sm:px-6 text-center">총 달린 거리</th>
+                                        <th class="py-3 sm:py-4 px-4 sm:px-6 text-center">최고 페이스</th>
+                                        <th class="py-3 sm:py-4 px-4 sm:px-6">가입일</th>
+                                        <th class="py-3 sm:py-4 px-4 sm:px-6 text-center">동작</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="members-table-body" class="divide-y divide-slate-100 text-xs sm:text-sm">
+                                    <!-- Dynamic member rows -->
+                                </tbody>
+                            </table>
+                        </div>
+                        <div id="members-empty-state" class="hidden flex-col items-center justify-center py-10 text-center text-slate-400">
+                            <i class="fa-solid fa-users-slash text-3xl mb-2"></i>
+                            <p class="text-xs font-bold">부합하는 동호회원이 없습니다.</p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+    </main>
+
+    <!-- Mobile Bottom Navigation -->
+    <div class="md:hidden fixed bottom-0 left-0 right-0 bg-black text-zinc-400 border-t border-zinc-800 z-50 flex justify-around items-center h-16 pb-safe">
+        <button id="mob-dashboard" onclick="switchTab('dashboard')" class="flex flex-col items-center justify-center w-full h-full text-zinc-400">
+            <i class="fa-solid fa-chart-pie text-lg"></i>
+            <span class="text-[9px] font-bold mt-1">대시보드</span>
+        </button>
+        <button id="mob-records" onclick="switchTab('records')" class="flex flex-col items-center justify-center w-full h-full text-zinc-400">
+            <i class="fa-solid fa-list-check text-lg"></i>
+            <span class="text-[9px] font-bold mt-1">조회</span>
+        </button>
+        <button id="mob-register" onclick="switchTab('register')" class="flex flex-col items-center justify-center w-full h-full text-zinc-400">
+            <i class="fa-solid fa-circle-plus text-lg"></i>
+            <span id="mob-register-text" class="text-[9px] font-bold mt-1">등록</span>
+        </button>
+        <button id="mob-members" onclick="switchTab('members')" class="flex flex-col items-center justify-center w-full h-full text-zinc-400">
+            <i class="fa-solid fa-users text-lg"></i>
+            <span class="text-[9px] font-bold mt-1">회원</span>
+        </button>
+    </div>
+
+    <!-- Footer (Modified Footer text according to requirements) -->
+    <footer class="bg-slate-900 text-slate-400 py-6 text-[10px] sm:text-xs mt-auto">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 text-center">
+            <p class="font-extrabold text-slate-300">🏅 마라톤동호회 Walk and Run by inseok</p>
+        </div>
+    </footer>
+
+    <!-- Firebase App & Firestore Modular SDK Loaded via CDN -->
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/10.10.0/firebase-app.js";
+        import { 
+            getFirestore, collection, doc, onSnapshot, setDoc, deleteDoc, query, orderBy 
+        } from "https://www.gstatic.com/firebasejs/10.10.0/firebase-firestore.js";
+
+        // 🚨 [중요 설정] 파이어베이스 프로젝트 키값을 여기에 붙여넣으세요!
+        // 팁: 따옴표 안의 "여기에_입력하세요" 문구를 지우고 본인의 고유 영어 주소를 기입해야 합니다.
+        
+
+
+
+const firebaseConfig = {
+apiKey: "AIzaSyBhR5QlJiY1DiaR9hcwjamaHt2hTyFwNa0",
+authDomain: "walk-and-run-70440.firebaseapp.com",
+projectId: "walk-and-run-70440",
+storageBucket: "walk-and-run-70440.firebasestorage.app",
+messagingSenderId: "512112246216",
+appId: "1:512112246216:web:96101e2ca6ee28ed90d4fd"
+};
+
+
+        // Static Local / Fallback Data (Default Offline backup mock data)
+        const localDefaultMembers = [
+            { id: "mem-1", name: "김달려", phone: "010-9876-5432", goal: "서브 3", joinDate: "2025-03-12" },
+            { id: "mem-2", name: "이지혜", phone: "010-5432-1098", goal: "하프 코스", joinDate: "2025-05-18" },
+            { id: "mem-3", name: "박완주", phone: "010-1111-2222", goal: "풀 코스", joinDate: "2024-11-01" },
+            { id: "mem-4", name: "최새싹", phone: "010-8888-9999", goal: "10km 완주", joinDate: "2026-01-20" }
+        ];
+
+        const localDefaultRecords = [
+            { id: "rec-1", memberId: "mem-1", memberName: "김달려", event: "춘천 마라톤 대회", date: "2025-10-26", distance: 42.195, duration: { h: 3, m: 15, s: 20 }, pace: "4'37\"" },
+            { id: "rec-2", memberId: "mem-2", memberName: "이지혜", event: "경주 벚꽃 마라톤", date: "2026-04-05", distance: 21.0975, duration: { h: 2, m: 5, s: 10 }, pace: "5'56\"" },
+            { id: "rec-3", memberId: "mem-3", memberName: "박완주", event: "서울 아사달 하프대회", date: "2025-11-12", distance: 21.0975, duration: { h: 1, m: 55, s: 45 }, pace: "5'29\"" },
+            { id: "rec-4", memberId: "mem-1", memberName: "김달려", event: "한강 10km 정기훈련", date: "2026-05-10", distance: 10, duration: { h: 0, m: 42, s: 15 }, pace: "4'13\"" }
+        ];
+
+        // Global Application States
+        let members = [];
+        let records = [];
+        let isCloudMode = false; // 클라우드 정상 동기화 여부 상태값
+        let db = null;
+
+        // Expose functions to window object
+        window.switchTab = switchTab;
+        window.saveRecord = saveRecord;
+        window.saveMember = saveMember;
+        window.editRecord = editRecord;
+        window.deleteRecord = deleteRecord;
+        window.editMember = editMember;
+        window.deleteMember = deleteMember;
+        window.cancelMemberEdit = cancelMemberEdit;
+        window.cancelRecordEdit = cancelRecordEdit;
+        window.prepareNewRecordForm = prepareNewRecordForm;
+        window.handleCourseChange = handleCourseChange;
+        window.calculateLivePace = calculateLivePace;
+        window.filterRecords = filterRecords;
+        window.renderMembers = renderMembers;
+        window.exportToExcel = exportToExcel;
+
+        // Check if config has been modified from default instructions
+        const isConfigValid = firebaseConfig.apiKey && 
+                             firebaseConfig.apiKey !== "여기에_입력하세요" && 
+                             firebaseConfig.apiKey.trim() !== "";
+
+        // SAFETY NET: Connection Timeout (최대 4초간 클라우드 연결 대기 후 로컬 모드로 완벽 이관)
+        const connectionTimeout = setTimeout(() => {
+            if (!isCloudMode) {
+                console.warn("Firebase Connection timed out. Switched to offline local mode.");
+                initLocalStorageMode("시간 초과");
+            }
+        }, 4000);
+
+        if (!isConfigValid) {
+            // No configuration supplied, bypass loading directly to Local Storage
+            clearTimeout(connectionTimeout);
+            setTimeout(() => initLocalStorageMode("설정되지 않음"), 300);
+        } else {
+            try {
+                const app = initializeApp(firebaseConfig);
+                db = getFirestore(app);
+
+                let membersSynced = false;
+                let recordsSynced = false;
+
+                // Bind Live Subscriptions
+                const unsubMembers = onSnapshot(collection(db, "members"), (snapshot) => {
+                    members = [];
+                    snapshot.forEach((doc) => {
+                        members.push({ id: doc.id, ...doc.data() });
+                    });
+                    membersSynced = true;
+                    isCloudMode = true;
+                    updateConnectionBadge(true);
+                    triggerRenderUpdates();
+                    if (membersSynced && recordsSynced) finalizeCloudReady();
+                }, (error) => {
+                    console.error("Firestore members error:", error);
+                    fallbackOnError();
+                });
+
+                const unsubRecords = onSnapshot(collection(db, "records"), (snapshot) => {
+                    records = [];
+                    snapshot.forEach((doc) => {
+                        records.push({ id: doc.id, ...doc.data() });
+                    });
+                    recordsSynced = true;
+                    isCloudMode = true;
+                    updateConnectionBadge(true);
+                    triggerRenderUpdates();
+                    if (membersSynced && recordsSynced) finalizeCloudReady();
+                }, (error) => {
+                    console.error("Firestore records error:", error);
+                    fallbackOnError();
+                });
+
+            } catch (err) {
+                console.error("Firebase init error:", err);
+                fallbackOnError();
+            }
+        }
+
+        // Action when cloud sync succeeds completely
+        function finalizeCloudReady() {
+            clearTimeout(connectionTimeout);
+            document.getElementById('loading-spinner').classList.add('hidden');
+            document.getElementById('fallback-banner').classList.add('hidden');
+        }
+
+        // Action when any firestore rule or init exception is captured
+        function fallbackOnError() {
+            clearTimeout(connectionTimeout);
+            if (!isCloudMode) {
+                initLocalStorageMode("접속 실패");
+            }
+        }
+
+        // FALLBACK RUNTIME: Switches app data source to LocalStorage safely
+        function initLocalStorageMode(reason) {
+            isCloudMode = false;
+            updateConnectionBadge(false);
+            
+            // Load from LocalStorage or default fallback mock data
+            members = JSON.parse(localStorage.getItem('marathon_members')) || localDefaultMembers;
+            records = JSON.parse(localStorage.getItem('marathon_records')) || localDefaultRecords;
+
+            // Save back to local storage to ensure persistency
+            localStorage.setItem('marathon_members', JSON.stringify(members));
+            localStorage.setItem('marathon_records', JSON.stringify(records));
+
+            // Hide spinner and display yellow warnings to user
+            document.getElementById('loading-spinner').classList.add('hidden');
+            document.getElementById('fallback-banner').classList.remove('hidden');
+            
+            triggerRenderUpdates();
+            showToast("⚠️ 개인 로컬 모드 활성화 (클라우드 미연동)", false);
+        }
+
+        function updateConnectionBadge(connected) {
+            const badge = document.getElementById('cloud-status-badge');
+            if(!badge) return;
+            if (connected) {
+                badge.className = "text-[9px] bg-emerald-500/20 text-emerald-400 font-black px-1.5 py-0.5 rounded flex items-center gap-1";
+                badge.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span> 실시간 연동됨`;
+            } else {
+                badge.className = "text-[9px] bg-amber-500/20 text-amber-400 font-black px-1.5 py-0.5 rounded flex items-center gap-1";
+                badge.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse"></span> 기기 저장(로컬)`;
+            }
+        }
+
+        function triggerRenderUpdates() {
+            loadDashboardStats();
+            filterRecords();
+            renderMembers();
+            loadMemberDropdown();
+        }
+
+        window.addEventListener('DOMContentLoaded', () => {
+            populateTimeDropdowns();
+            switchTab('dashboard');
+        });
+
+        // ================= APPLICATION UTILITIES =================
+
+        function populateTimeDropdowns() {
+            const minSelect = document.getElementById('reg-time-m');
+            const secSelect = document.getElementById('reg-time-s');
+            if(!minSelect || !secSelect) return;
+            minSelect.innerHTML = ''; secSelect.innerHTML = '';
+            for (let i = 0; i < 60; i++) {
+                const optMin = document.createElement('option'); optMin.value = i; optMin.textContent = i;
+                minSelect.appendChild(optMin);
+                const optSec = document.createElement('option'); optSec.value = i; optSec.textContent = i;
+                secSelect.appendChild(optSec);
+            }
+        }
+
+        function showToast(message, isError = false) {
+            const toast = document.getElementById('toast');
+            const toastMessage = document.getElementById('toast-message');
+            const toastIcon = document.getElementById('toast-icon');
+            if(!toast) return;
+            toastMessage.textContent = message;
+            if (isError) {
+                toast.classList.remove('border-runner-500'); toast.classList.add('border-red-500');
+                toastIcon.innerHTML = `<i class="fa-solid fa-triangle-exclamation text-red-500 text-xs sm:text-sm"></i>`;
+            } else {
+                toast.classList.remove('border-red-500'); toast.classList.add('border-runner-500');
+                toastIcon.innerHTML = `<i class="fa-solid fa-circle-check text-runner-500 text-xs sm:text-sm"></i>`;
+            }
+            toast.classList.remove('translate-y-20', 'opacity-0'); toast.classList.add('translate-y-0', 'opacity-100');
+            setTimeout(() => {
+                toast.classList.remove('translate-y-0', 'opacity-100'); toast.classList.add('translate-y-20', 'opacity-0');
+            }, 3000);
+        }
+
+        function switchTab(tabId) {
+            document.getElementById('tab-dashboard').classList.add('hidden');
+            document.getElementById('tab-records').classList.add('hidden');
+            document.getElementById('tab-register').classList.add('hidden');
+            document.getElementById('tab-members').classList.add('hidden');
+
+            document.querySelectorAll('nav button').forEach(btn => {
+                btn.classList.remove('bg-neutral-800', 'text-white'); btn.classList.add('hover:bg-neutral-800', 'text-zinc-300');
+            });
+            document.querySelectorAll('[id^="mob-"]').forEach(btn => {
+                btn.classList.remove('text-runner-500'); btn.classList.add('text-zinc-400');
+            });
+
+            document.getElementById(`tab-${tabId}`).classList.remove('hidden');
+            const activeDesktopBtn = document.getElementById(`nav-${tabId}`);
+            if (activeDesktopBtn) { activeDesktopBtn.classList.add('bg-neutral-800', 'text-white'); }
+            const activeMobileBtn = document.getElementById(`mob-${tabId}`);
+            if (activeMobileBtn) { activeMobileBtn.classList.add('text-runner-500'); }
+
+            if (tabId === 'dashboard') loadDashboardStats();
+            else if (tabId === 'records') filterRecords();
+            else if (tabId === 'members') renderMembers();
+            else if (tabId === 'register') {
+                if (!document.getElementById('reg-record-id').value) {
+                    loadMemberDropdown(); calculateLivePace();
+                }
+            }
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+        }
+
+        // ================= STATS & GRAPHICS CARD RENDERERS =================
+
+        function loadDashboardStats() {
+            let totalDist = records.reduce((sum, rec) => sum + parseFloat(rec.distance), 0);
+            document.getElementById('stat-total-distance').textContent = `${totalDist.toFixed(1)}km`;
+            document.getElementById('stat-total-records').textContent = `${records.length}개`;
+            document.getElementById('stat-member-count').textContent = `${members.length}명`;
+
+            let minPaceSeconds = Infinity; let bestRunner = "-"; let bestPaceStr = "0'00\"";
+            records.forEach(rec => {
+                const match = rec.pace.match(/(\d+)'(\d+)"/);
+                if (match) {
+                    const secVal = parseInt(match[1]) * 60 + parseInt(match[2]);
+                    if (secVal < minPaceSeconds) { minPaceSeconds = secVal; bestPaceStr = rec.pace; bestRunner = rec.memberName; }
+                }
+            });
+            if (minPaceSeconds !== Infinity) {
+                document.getElementById('stat-best-pace').textContent = bestPaceStr;
+                document.getElementById('stat-best-pace-user').innerHTML = `<i class="fa-solid fa-crown text-amber-500"></i> 최강 주자: <strong>${bestRunner}</strong>`;
+            } else {
+                document.getElementById('stat-best-pace').textContent = "0'00\"";
+                document.getElementById('stat-best-pace-user').innerHTML = `<i class="fa-solid fa-crown text-amber-500"></i> 주인공: -`;
+            }
+
+            const bestGridContainer = document.getElementById('best-records-grid');
+            if(!bestGridContainer) return;
+            bestGridContainer.innerHTML = '';
+
+            const categories = [
+                { name: "5km 단거리", check: d => d === 5, color: "from-emerald-50 to-teal-50", text: "text-emerald-700", border: "border-emerald-100", icon: "fa-solid fa-bolt text-emerald-500" },
+                { name: "10km 단축", check: d => d === 10, color: "from-blue-50 to-indigo-50", text: "text-blue-700", border: "border-blue-100", icon: "fa-solid fa-gauge-high text-blue-500" },
+                { name: "하프 코스", check: d => Math.abs(d - 21.0975) < 0.1, color: "from-amber-50 to-orange-50", text: "text-amber-700", border: "border-amber-100", icon: "fa-solid fa-fire text-amber-500" },
+                { name: "풀 코스", check: d => Math.abs(d - 42.195) < 0.1, color: "from-purple-50 to-pink-50", text: "text-purple-700", border: "border-purple-100", icon: "fa-solid fa-crown text-purple-500" }
+            ];
+
+            categories.forEach(cat => {
+                let bestRec = null; let minSeconds = Infinity;
+                records.forEach(rec => {
+                    if (cat.check(parseFloat(rec.distance))) {
+                        const secs = (rec.duration.h * 3600) + (rec.duration.m * 60) + rec.duration.s;
+                        if (secs < minSeconds) { minSeconds = secs; bestRec = rec; }
+                    }
+                });
+
+                if (bestRec) {
+                    const hourStr = bestRec.duration.h > 0 ? `${bestRec.duration.h}시간 ` : '';
+                    bestGridContainer.innerHTML += `
+                        <div class="bg-gradient-to-br ${cat.color} p-4 rounded-xl border ${cat.border} flex flex-col justify-between h-36 relative overflow-hidden shadow-sm">
+                            <div>
+                                <span class="text-[10px] sm:text-xs font-bold uppercase tracking-wider ${cat.text} flex items-center gap-1.5">
+                                    <i class="${cat.icon}"></i> ${cat.name}
+                                </span>
+                                <h5 class="text-sm sm:text-base font-black text-slate-800 mt-1.5 truncate">${bestRec.memberName}</h5>
+                                <p class="text-[10px] text-slate-400 mt-0.5 truncate">${bestRec.event}</p>
+                            </div>
+                            <div class="mt-3 flex items-baseline justify-between border-t border-slate-200/50 pt-2">
+                                <span class="text-[10px] sm:text-xs font-bold text-slate-700 font-mono">${hourStr}${bestRec.duration.m}분 ${bestRec.duration.s}초</span>
+                                <span class="text-[9px] sm:text-[10px] font-bold ${cat.text} bg-white/95 px-1.5 py-0.5 rounded border border-slate-100 font-mono">${bestRec.pace}/km</span>
+                            </div>
+                        </div>`;
+                } else {
+                    bestGridContainer.innerHTML += `
+                        <div class="bg-slate-50 p-4 rounded-xl border border-slate-100 flex flex-col items-center justify-center h-36 text-center">
+                            <i class="fa-solid fa-circle-minus text-slate-200 text-2xl mb-1.5"></i>
+                            <span class="text-[10px] sm:text-xs font-bold text-slate-400">${cat.name}</span>
+                            <p class="text-[10px] text-slate-400 mt-0.5">기록 없음</p>
+                        </div>`;
+                }
+            });
+        }
+
+        function checkIsPersonalBest(targetRec) {
+            const memberDistRecords = records.filter(r => r.memberId === targetRec.memberId && Math.abs(parseFloat(r.distance) - parseFloat(targetRec.distance)) < 0.1 && r.id !== targetRec.id);
+            if (memberDistRecords.length === 0) return true;
+
+            let minSecs = Infinity;
+            memberDistRecords.forEach(r => {
+                const match = r.pace.match(/(\d+)'(\d+)"/);
+                if (match) {
+                    const secs = parseInt(match[1]) * 60 + parseInt(match[2]);
+                    if (secs < minSecs) minSecs = secs;
+                }
+            });
+
+            const targetMatch = targetRec.pace.match(/(\d+)'(\d+)"/);
+            if (targetMatch) {
+                const targetSecs = parseInt(targetMatch[1]) * 60 + parseInt(targetMatch[2]);
+                return targetSecs <= minSecs;
+            }
+            return false;
+        }
+
+        function filterRecords() {
+            const searchQuery = document.getElementById('record-search-query')?.value.toLowerCase().trim() || "";
+            const selectedCourse = document.getElementById('record-filter-course')?.value || "All";
+            const sortCriteria = document.getElementById('record-sort')?.value || "date-desc";
+
+            let filtered = records.filter(rec => {
+                const matchesSearch = rec.memberName.toLowerCase().includes(searchQuery) || rec.event.toLowerCase().includes(searchQuery);
+                let matchesCourse = true; const dist = parseFloat(rec.distance);
+                if (selectedCourse === '5km') matchesCourse = (dist === 5);
+                else if (selectedCourse === '10km') matchesCourse = (dist === 10);
+                else if (selectedCourse === 'Half') matchesCourse = (Math.abs(dist - 21.0975) < 0.1);
+                else if (selectedCourse === 'Full') matchesCourse = (Math.abs(dist - 42.195) < 0.1);
+                else if (selectedCourse === 'Custom') {
+                    matchesCourse = (dist !== 5 && dist !== 10 && Math.abs(dist - 21.0975) >= 0.1 && Math.abs(dist - 42.195) >= 0.1);
+                }
+                return matchesSearch && matchesCourse;
+            });
+
+            if (sortCriteria === 'date-desc') filtered.sort((a, b) => new Date(b.date) - new Date(a.date));
+            else if (sortCriteria === 'date-asc') filtered.sort((a, b) => new Date(a.date) - new Date(b.date));
+            else if (sortCriteria === 'distance-desc') filtered.sort((a, b) => b.distance - a.distance);
+            else if (sortCriteria === 'pace-asc') {
+                filtered.sort((a, b) => {
+                    const secA = a.pace.match(/(\d+)'(\d+)"/) ? parseInt(a.pace.match(/(\d+)'(\d+)"/)[1])*60 + parseInt(a.pace.match(/(\d+)'(\d+)"/)[2]) : 99999;
+                    const secB = b.pace.match(/(\d+)'(\d+)"/) ? parseInt(b.pace.match(/(\d+)'(\d+)"/)[1])*60 + parseInt(b.pace.match(/(\d+)'(\d+)"/)[2]) : 99999;
+                    return secA - secB;
+                });
+            }
+
+            const tableBody = document.getElementById('records-table-body');
+            const emptyState = document.getElementById('records-empty-state');
+            if(!tableBody) return;
+            tableBody.innerHTML = '';
+
+            if (filtered.length === 0) {
+                emptyState?.classList.remove('hidden'); emptyState?.classList.add('flex');
+            } else {
+                emptyState?.classList.remove('flex'); emptyState?.classList.add('hidden');
+                filtered.forEach(rec => {
+                    const isPb = checkIsPersonalBest(rec);
+                    tableBody.innerHTML += `
+                        <tr class="hover:bg-slate-50 transition duration-150 border-b border-slate-100">
+                            <!-- Frozen/Sticky Runner Name Column with Shadow Border -->
+                            <td class="py-3 px-4 sm:px-6 sticky left-0 bg-white z-10 border-r border-slate-200 shadow-[2px_0_5px_-2px_rgba(0,0,0,0.05)] whitespace-nowrap">
+                                <div class="flex items-center gap-1.5 font-bold text-slate-800">
+                                    ${rec.memberName}
+                                    ${isPb ? '<span class="text-[8px] bg-amber-100 text-amber-700 font-extrabold px-1 py-0.5 rounded shadow-sm"><i class="fa-solid fa-crown"></i> PB</span>' : ''}
+                                </div>
+                            </td>
+                            <td class="py-3 px-4 sm:px-6 text-slate-600 truncate max-w-[150px]" title="${rec.event}">${rec.event}</td>
+                            <td class="py-3 px-4 sm:px-6 text-slate-500 font-mono text-[11px] whitespace-nowrap">${rec.date}</td>
+                            <td class="py-3 px-4 sm:px-6 font-bold text-slate-700 whitespace-nowrap">${parseFloat(rec.distance) === 42.195 ? '풀 코스' : parseFloat(rec.distance) === 21.0975 ? '하프 코스' : rec.distance + 'km'}</td>
+                            <td class="py-3 px-4 sm:px-6 font-mono text-[11px] whitespace-nowrap">${rec.duration.h}h ${rec.duration.m}m ${rec.duration.s}s</td>
+                            <td class="py-3 px-4 sm:px-6 whitespace-nowrap">
+                                <span class="bg-runner-50 text-runner-700 font-bold text-[11px] px-2 py-0.5 rounded-full border border-runner-100 font-mono">${rec.pace}/km</span>
+                            </td>
+                            <td class="py-3 px-4 sm:px-6 text-center whitespace-nowrap">
+                                <div class="flex justify-center items-center gap-2">
+                                    <button onclick="editRecord('${rec.id}')" class="text-xs text-blue-600 font-bold hover:underline p-1"><i class="fa-solid fa-pen-to-square"></i> 수정</button>
+                                    <span class="text-slate-200">|</span>
+                                    <button onclick="deleteRecord('${rec.id}')" class="text-xs text-red-500 font-bold hover:underline p-1"><i class="fa-solid fa-trash-can"></i> 삭제</button>
+                                </div>
+                            </td>
+                        </tr>`;
+                });
+            }
+        }
+
+        function renderMembers() {
+            const memberSearch = document.getElementById('member-search')?.value.toLowerCase().trim() || "";
+            const tableBody = document.getElementById('members-table-body');
+            const emptyState = document.getElementById('members-empty-state');
+            if(!tableBody) return;
+            tableBody.innerHTML = '';
+
+            let filteredMembers = members.filter(mem => mem.name.toLowerCase().includes(memberSearch) || mem.phone.includes(memberSearch));
+            filteredMembers.sort((a, b) => a.name.localeCompare(b.name, 'ko'));
+            
+            const indicator = document.getElementById('members-count-indicator');
+            if(indicator) indicator.textContent = filteredMembers.length;
+
+            if (filteredMembers.length === 0) {
+                emptyState?.classList.remove('hidden'); emptyState?.classList.add('flex');
+                return;
+            } else {
+                emptyState?.classList.remove('flex'); emptyState?.classList.add('hidden');
+            }
+
+            filteredMembers.forEach(mem => {
+                const memberRuns = records.filter(r => r.memberId === mem.id);
+                const totalDistSum = memberRuns.reduce((sum, r) => sum + parseFloat(r.distance), 0);
+                let bestPace = "--"; let minSecs = Infinity;
+                memberRuns.forEach(r => {
+                    const m = r.pace.match(/(\d+)'(\d+)"/);
+                    if(m) {
+                        const s = parseInt(m[1])*60 + parseInt(m[2]);
+                        if(s < minSecs) { minSecs = s; bestPace = r.pace; }
+                    }
+                });
+
+                tableBody.innerHTML += `
+                    <tr class="hover:bg-slate-50 transition duration-150 border-b border-slate-100">
+                        <!-- Frozen/Sticky Member Name Column with Shadow Border -->
+                        <td class="py-3 px-4 sm:px-6 sticky left-0 bg-white z-10 border-r border-slate-200 shadow-[2px_0_5px_-2px_rgba(0,0,0,0.05)] whitespace-nowrap">
+                            <div class="flex items-center space-x-2 font-bold text-slate-800">
+                                <div class="bg-slate-100 text-slate-700 w-7 h-7 rounded-full flex items-center justify-center font-black text-xs flex-shrink-0">${mem.name.charAt(0)}</div>
+                                <span>${mem.name}</span>
+                            </div>
+                        </td>
+                        <td class="py-3 px-4 sm:px-6 text-slate-500 font-mono whitespace-nowrap">${mem.phone}</td>
+                        <td class="py-3 px-4 sm:px-6 whitespace-nowrap">
+                            <span class="text-xs bg-runner-50 text-runner-700 font-extrabold px-2 py-0.5 rounded border border-runner-100">${mem.goal}</span>
+                        </td>
+                        <td class="py-3 px-4 sm:px-6 font-extrabold text-slate-700 text-center whitespace-nowrap">${memberRuns.length}회</td>
+                        <td class="py-3 px-4 sm:px-6 font-extrabold text-slate-700 text-center whitespace-nowrap">${totalDistSum.toFixed(1)}km</td>
+                        <td class="py-3 px-4 sm:px-6 font-black text-runner-600 font-mono text-center whitespace-nowrap">
+                            ${bestPace !== '--' ? `<i class="fa-solid fa-bolt text-[10px] text-amber-500 mr-0.5"></i>` : ''}${bestPace}${bestPace !== '--' ? '/km' : ''}
+                        </td>
+                        <td class="py-3 px-4 sm:px-6 text-slate-500 font-mono text-[11px] whitespace-nowrap">${mem.joinDate}</td>
+                        <td class="py-3 px-4 sm:px-6 text-center whitespace-nowrap">
+                            <div class="flex justify-center items-center gap-2">
+                                <button onclick="editMember('${mem.id}')" class="text-xs text-blue-600 font-bold hover:underline p-1"><i class="fa-solid fa-user-pen"></i> 수정</button>
+                                <span class="text-slate-200">|</span>
+                                <button onclick="deleteMember('${mem.id}')" class="text-xs text-red-500 font-bold hover:underline p-1"><i class="fa-solid fa-user-minus"></i> 삭제</button>
+                            </div>
+                        </td>
+                    </tr>`;
+            });
+        }
+
+        // ================= BUSINESS CRUD METHODS (DETERMINE SAVING MODE) =================
+
+        async function saveMember(e) {
+            e.preventDefault();
+            const memId = document.getElementById('mem-id').value;
+            const name = document.getElementById('mem-name').value.trim();
+            const phone = document.getElementById('mem-phone').value.trim();
+            const goal = document.getElementById('mem-goal').value;
+            const joinDate = document.getElementById('mem-join-date').value;
+
+            if (members.some(m => m.name === name && m.id !== memId)) {
+                showToast("이미 등록된 이름입니다.", true); return;
+            }
+
+            const docId = memId || `mem-${Date.now()}`;
+
+            if (isCloudMode) {
+                // Cloud write
+                try {
+                    await setDoc(doc(db, "members", docId), { name, phone, goal, joinDate });
+                    showToast(memId ? "회원 정보가 실시간 수정되었습니다." : `${name} 회원이 클라우드에 가입되었습니다.`);
+                    document.getElementById('member-form').reset();
+                    cancelMemberEdit();
+                } catch (err) {
+                    showToast("클라우드 서버 저장 오류", true);
+                }
+            } else {
+                // Local write
+                if (memId) {
+                    const idx = members.findIndex(m => m.id === memId);
+                    if (idx !== -1) {
+                        members[idx] = { id: memId, name, phone, goal, joinDate };
+                        showToast("회원 정보(로컬)가 수정되었습니다.");
+                    }
+                } else {
+                    members.push({ id: docId, name, phone, goal, joinDate });
+                    showToast(`${name} 회원이 로컬 명부에 등록되었습니다.`);
+                }
+                localStorage.setItem('marathon_members', JSON.stringify(members));
+                document.getElementById('member-form').reset();
+                cancelMemberEdit();
+                triggerRenderUpdates();
+            }
+        }
+
+        async function deleteMember(memberId) {
+            if (confirm("회원을 삭제하면 해당 회원의 마라톤 기록도 함께 삭제됩니다. 진행하시겠습니까?")) {
+                if (isCloudMode) {
+                    try {
+                        await deleteDoc(doc(db, "members", memberId));
+                        const associatedRecords = records.filter(r => r.memberId === memberId);
+                        for (const rec of associatedRecords) {
+                            await deleteDoc(doc(db, "records", rec.id));
+                        }
+                        showToast("회원 정보 및 러닝 기록이 클라우드에서 삭제되었습니다.");
+                    } catch (e) {
+                        showToast("삭제 도중 오류 발생", true);
+                    }
+                } else {
+                    members = members.filter(m => m.id !== memberId);
+                    records = records.filter(r => r.memberId !== memberId);
+                    localStorage.setItem('marathon_members', JSON.stringify(members));
+                    localStorage.setItem('marathon_records', JSON.stringify(records));
+                    showToast("회원 정보가 기기에서 지워졌습니다.");
+                    triggerRenderUpdates();
+                }
+            }
+        }
+
+        async function saveRecord(e) {
+            e.preventDefault();
+            const memberId = document.getElementById('reg-member').value;
+            if(!memberId) { showToast("러너를 필수 선택해 주세요.", true); return; }
+            
+            const selectedMember = members.find(m => m.id === memberId);
+            const eventName = document.getElementById('reg-event').value.trim();
+            const date = document.getElementById('reg-date').value;
+            const courseSelect = document.getElementById('reg-course-select').value;
+            
+            let distance = parseFloat(courseSelect);
+            if (courseSelect === 'custom') {
+                distance = parseFloat(document.getElementById('reg-custom-distance').value);
+            }
+            if(!distance || distance <= 0) { showToast("거리를 올바르게 입력하세요.", true); return; }
+
+            const h = parseInt(document.getElementById('reg-time-h').value) || 0;
+            const m = parseInt(document.getElementById('reg-time-m').value) || 0;
+            const s = parseInt(document.getElementById('reg-time-s').value) || 0;
+            if (h === 0 && m === 0 && s === 0) { showToast("소요 시간을 입력하세요.", true); return; }
+
+            const totalSeconds = (h * 3600) + (m * 60) + s;
+            const secondsPerKm = totalSeconds / distance;
+            const paceMin = Math.floor(secondsPerKm / 60);
+            const paceSec = Math.round(secondsPerKm % 60);
+            const paceStr = `${paceMin}'${paceSec.toString().padStart(2, '0')}"`;
+
+            const editId = document.getElementById('reg-record-id').value;
+            const docId = editId || `rec-${Date.now()}`;
+
+            if (isCloudMode) {
+                try {
+                    await setDoc(doc(db, "records", docId), {
+                        memberId, memberName: selectedMember.name, event: eventName, date, distance, duration: { h, m, s }, pace: paceStr
+                    });
+                    showToast("러닝 기록이 클라우드에 성공적으로 보관되었습니다.");
+                    prepareNewRecordForm();
+                    switchTab(editId ? 'records' : 'dashboard');
+                } catch (err) {
+                    showToast("기록 클라우드 전송 실패", true);
+                }
+            } else {
+                if (editId) {
+                    const idx = records.findIndex(r => r.id === editId);
+                    if (idx !== -1) {
+                        records[idx] = { id: editId, memberId, memberName: selectedMember.name, event: eventName, date, distance, duration: { h, m, s }, pace: paceStr };
+                        showToast("로컬 러닝 기록이 갱신되었습니다.");
+                    }
+                } else {
+                    records.push({ id: docId, memberId, memberName: selectedMember.name, event: eventName, date, distance, duration: { h, m, s }, pace: paceStr });
+                    showToast("기록이 기기(로컬)에 저장되었습니다.");
+                }
+                localStorage.setItem('marathon_records', JSON.stringify(records));
+                prepareNewRecordForm();
+                switchTab(editId ? 'records' : 'dashboard');
+                triggerRenderUpdates();
+            }
+        }
+
+        async function deleteRecord(recordId) {
+            if (confirm("이 달리기 기록을 삭제하시겠습니까?")) {
+                if (isCloudMode) {
+                    try {
+                        await deleteDoc(doc(db, "records", recordId));
+                        showToast("클라우드 기록이 완전히 파기되었습니다.");
+                    } catch(e) { showToast("삭제 실패", true); }
+                } else {
+                    records = records.filter(r => r.id !== recordId);
+                    localStorage.setItem('marathon_records', JSON.stringify(records));
+                    showToast("기록이 기기에서 영구 삭제되었습니다.");
+                    triggerRenderUpdates();
+                }
+            }
+        }
+
+        // ================= UI CONTROL INTERFACES =================
+
+        function loadMemberDropdown() {
+            const selectEl = document.getElementById('reg-member');
+            if(!selectEl) return;
+            selectEl.innerHTML = '';
+            if (members.length === 0) {
+                const opt = document.createElement('option'); opt.value = ""; opt.textContent = "회원을 먼저 등록해 주세요.";
+                selectEl.appendChild(opt); return;
+            }
+            [...members].sort((a,b)=>a.name.localeCompare(b.name,'ko')).forEach(mem => {
+                const opt = document.createElement('option'); opt.value = mem.id;
+                opt.textContent = `${mem.name} (${mem.phone.substring(mem.phone.length - 4)})`;
+                selectEl.appendChild(opt);
+            });
+        }
+
+        function handleCourseChange() {
+            const selectVal = document.getElementById('reg-course-select').value;
+            const customBox = document.getElementById('custom-distance-box');
+            if (selectVal === 'custom') {
+                customBox.classList.remove('hidden'); document.getElementById('reg-custom-distance').required = true;
+            } else {
+                customBox.classList.add('hidden'); document.getElementById('reg-custom-distance').required = false;
+                document.getElementById('reg-custom-distance').value = '';
+            }
+            calculateLivePace();
+        }
+
+        function calculateLivePace() {
+            const courseSelect = document.getElementById('reg-course-select').value;
+            let distance = parseFloat(courseSelect);
+            if (courseSelect === 'custom') distance = parseFloat(document.getElementById('reg-custom-distance').value);
+
+            const h = parseInt(document.getElementById('reg-time-h').value) || 0;
+            const m = parseInt(document.getElementById('reg-time-m').value) || 0;
+            const s = parseInt(document.getElementById('reg-time-s').value) || 0;
+            const previewSpan = document.getElementById('reg-live-pace');
+
+            if (!distance || distance <= 0 || (h === 0 && m === 0 && s === 0)) {
+                previewSpan.textContent = "--분 --초"; return;
+            }
+            const totalSeconds = (h * 3600) + (m * 60) + s;
+            const secondsPerKm = totalSeconds / distance;
+            const paceMin = Math.floor(secondsPerKm / 60);
+            const paceSec = Math.round(secondsPerKm % 60);
+            previewSpan.textContent = (paceMin >= 60 || paceMin < 0) ? "계산 불가" : `${paceMin}분 ${paceSec.toString().padStart(2, '0')}초`;
+        }
+
+        function editRecord(recordId) {
+            const rec = records.find(r => r.id === recordId);
+            if (!rec) return;
+            loadMemberDropdown();
+            document.getElementById('reg-record-id').value = rec.id;
+            document.getElementById('reg-member').value = rec.memberId;
+            document.getElementById('reg-event').value = rec.event;
+            document.getElementById('reg-date').value = rec.date;
+
+            const d = parseFloat(rec.distance);
+            const selectEl = document.getElementById('reg-course-select');
+            if ([5, 10, 21.0975, 42.195].includes(d)) {
+                selectEl.value = d.toString();
+                document.getElementById('custom-distance-box').classList.add('hidden');
+            } else {
+                selectEl.value = 'custom';
+                document.getElementById('custom-distance-box').classList.remove('hidden');
+                document.getElementById('reg-custom-distance').value = d;
+            }
+
+            document.getElementById('reg-time-h').value = rec.duration.h;
+            document.getElementById('reg-time-m').value = rec.duration.m;
+            document.getElementById('reg-time-s').value = rec.duration.s;
+
+            document.getElementById('record-form-title').innerHTML = `<i class="fa-solid fa-pen-to-square text-blue-600"></i> 기록 수정하기`;
+            document.getElementById('record-submit-btn').textContent = "수정 완료";
+            document.getElementById('record-submit-btn').className = "flex-1 bg-blue-600 text-white font-extrabold py-2.5 rounded-xl text-xs sm:text-sm shadow-md";
+            switchTab('register');
+        }
+
+        function prepareNewRecordForm() {
+            document.getElementById('record-form').reset();
+            document.getElementById('reg-record-id').value = '';
+            document.getElementById('custom-distance-box').classList.add('hidden');
+            document.getElementById('reg-date').value = new Date().toISOString().split('T')[0];
+            document.getElementById('record-form-title').innerHTML = `<i class="fa-solid fa-circle-plus text-runner-600"></i> 마라톤 기록 등록하기`;
+            document.getElementById('record-submit-btn').textContent = "기록 저장하기";
+            document.getElementById('record-submit-btn').className = "flex-1 bg-runner-600 text-white font-extrabold py-2.5 rounded-xl text-xs sm:text-sm shadow-md";
+            loadMemberDropdown(); calculateLivePace();
+        }
+
+        function editMember(memberId) {
+            const mem = members.find(m => m.id === memberId);
+            if (!mem) return;
+            document.getElementById('mem-id').value = mem.id;
+            document.getElementById('mem-name').value = mem.name;
+            document.getElementById('mem-phone').value = mem.phone;
+            document.getElementById('mem-goal').value = mem.goal;
+            document.getElementById('mem-join-date').value = mem.joinDate;
+            document.getElementById('member-form-title').innerHTML = `<i class="fa-solid fa-user-pen text-blue-600"></i> 회원 정보 수정`;
+            document.getElementById('member-submit-btn').textContent = "회원 수정 완료";
+            document.getElementById('member-submit-btn').className = "flex-1 bg-blue-600 text-white font-extrabold py-2.5 rounded-xl text-xs sm:text-sm shadow-md";
+            document.getElementById('member-cancel-btn').classList.remove('hidden');
+        }
+
+        function cancelMemberEdit() {
+            document.getElementById('member-form').reset(); document.getElementById('mem-id').value = '';
+            document.getElementById('mem-join-date').value = new Date().toISOString().split('T')[0];
+            document.getElementById('member-form-title').innerHTML = `<i class="fa-solid fa-user-plus text-runner-600"></i> 신규 회원 등록`;
+            document.getElementById('member-submit-btn').textContent = "회원 가입 완료";
+            document.getElementById('member-submit-btn').className = "flex-1 bg-runner-600 text-white font-extrabold py-2.5 rounded-xl text-xs sm:text-sm shadow-md";
+            document.getElementById('member-cancel-btn').classList.add('hidden');
+        }
+
+        function cancelRecordEdit() {
+            const id = document.getElementById('reg-record-id').value;
+            prepareNewRecordForm(); switchTab(id ? 'records' : 'dashboard');
+        }
+
+        function exportToExcel() {
+            if (records.length === 0) { showToast("기록이 없습니다.", true); return; }
+            const excelData = records.map((rec, idx) => ({
+                "번호": idx + 1, "러너": rec.memberName, "대회/훈련명": rec.event, "날짜": rec.date, "거리(km)": rec.distance, "시간": `${rec.duration.h}시간 ${rec.duration.m}분 ${rec.duration.s}초`, "페이스": `${rec.pace}/km`
+            }));
+            const ws = XLSX.utils.json_to_sheet(excelData); const wb = XLSX.utils.book_new();
+            XLSX.utils.book_append_sheet(wb, ws, "기록");
+            XLSX.writeFile(wb, `WalkAndRun_마라톤기록대장.xlsx`);
+        }
+    </script>
+</body>
+</html>
+
+
